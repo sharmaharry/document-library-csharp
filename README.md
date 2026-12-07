@@ -1,192 +1,298 @@
-# DocumentLibrary
+# DocMaster
 
-A **zero-dependency** C# library and REST API for creating Word (.docx), Excel (.xlsx), and CSV documents **entirely from scratch**, with AES-256 password protection/removal for all three formats.
+**A comprehensive .NET 10 library for handling Office and PDF documents — your open-source alternative to Spire.Office.**
 
-No third-party document libraries. All OOXML (docx/xlsx) generation uses only `System.IO.Compression` + manual XML. Password protection uses `System.Security.Cryptography` (AES-256-CBC, PBKDF2 key derivation).
+DocMaster provides a unified, clean API for reading, creating, manipulating, and removing passwords from Word, Excel, PowerPoint, CSV, and PDF files.
+
+---
+
+## Features
+
+| Feature | DOCX/DOCM | XLSX/XLSM | PPTX | CSV/TSV | PDF |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Create documents | Yes | Yes | Yes | Yes | Yes |
+| Extract text | Yes | Yes | Yes | Yes | Yes |
+| Read metadata | Yes | Yes | Yes | Yes | Yes |
+| Remove passwords | Yes | Yes | Yes | N/A | Yes |
+| Remove edit restrictions | Yes | Yes | Yes | N/A | N/A |
+| Find & Replace | Yes | — | — | — | — |
+| Merge documents | Yes | — | — | — | Yes |
+| Extract pages | — | — | — | — | Yes |
+| Read cell/sheet data | — | Yes | — | Yes | — |
+| Convert formats | — | XLSX to CSV | — | CSV to XLSX | — |
+| Batch operations | Yes | Yes | Yes | Yes | Yes |
+| Directory scanning | Yes | Yes | Yes | Yes | Yes |
+
+---
+
+## Quick Start
+
+```csharp
+using DocMaster;
+
+var engine = new DocMasterEngine();
+
+// Extract text from any supported document
+string text = engine.ExtractText("report.docx");
+
+// Get metadata
+var meta = engine.GetMetadata("spreadsheet.xlsx");
+Console.WriteLine($"Author: {meta.Author}, Protected: {meta.IsPasswordProtected}");
+
+// Remove password/protection from any document
+var result = engine.RemoveProtection("locked.xlsx", "unlocked.xlsx");
+Console.WriteLine(result.Message);
+
+// Work with PDFs
+engine.Pdf.CreateWithContent("output.pdf", "Hello from DocMaster!");
+engine.Pdf.MergeDocuments(new[] { "doc1.pdf", "doc2.pdf" }, "merged.pdf");
+```
+
+---
+
+## API Reference
+
+### DocMasterEngine (Main Entry Point)
+
+The `DocMasterEngine` class is the unified API that auto-detects document types:
+
+```csharp
+var engine = new DocMasterEngine();
+
+// These work on ANY supported file type:
+engine.ExtractText(filePath);
+engine.GetMetadata(filePath);
+engine.IsProtected(filePath);
+engine.GetProtectionInfo(filePath);
+engine.RemoveProtection(inputPath, outputPath, password?);
+engine.RemoveEditingRestrictions(inputPath, outputPath);
+engine.CreateEmpty(outputPath);      // creates based on extension
+
+// Batch operations:
+engine.RemoveProtectionBatch(files);
+engine.ScanForProtectedFiles(directory, recursive);
+engine.ExtractTextFromDirectory(directory, recursive);
+
+// Conversions:
+engine.ConvertCsvToExcel(csvPath, xlsxPath);
+engine.ConvertExcelToCsv(xlsxPath, csvPath);
+```
+
+### Specialized Handlers
+
+Access format-specific features via `engine.Word`, `engine.Excel`, `engine.PowerPoint`, `engine.Csv`, `engine.Pdf`:
+
+#### Word (DOCX/DOCM)
+
+```csharp
+engine.Word.CreateWithContent("doc.docx", "Hello World", new WordDocumentOptions
+{
+    Title = "My Document",
+    Author = "John Doe",
+    FontName = "Arial",
+    FontSize = 12
+});
+
+engine.Word.FindAndReplace("in.docx", "out.docx", "old text", "new text");
+engine.Word.MergeDocuments(new[] { "doc1.docx", "doc2.docx" }, "merged.docx");
+
+List<string> paragraphs = engine.Word.GetParagraphs("doc.docx");
+int words = engine.Word.GetWordCount("doc.docx");
+```
+
+#### Excel (XLSX/XLSM)
+
+```csharp
+var data = new List<List<string>> {
+    new() { "Name", "Score" },
+    new() { "Alice", "95" },
+    new() { "Bob", "87" }
+};
+engine.Excel.CreateFromData("scores.xlsx", data, "Results");
+
+List<List<string>> grid = engine.Excel.ReadSheet("file.xlsx", "Sheet1");
+string val = engine.Excel.GetCellValue("file.xlsx", "Sheet1", "B2");
+List<string> sheets = engine.Excel.GetSheetNames("file.xlsx");
+```
+
+#### PowerPoint (PPTX)
+
+```csharp
+var slides = new List<(string Title, string Content)> {
+    ("Welcome", "Introduction to our product"),
+    ("Features", "Fast, reliable, open-source")
+};
+engine.PowerPoint.CreateWithSlides("deck.pptx", slides);
+
+int count = engine.PowerPoint.GetSlideCount("deck.pptx");
+string slideText = engine.PowerPoint.GetSlideText("deck.pptx", 1);
+```
+
+#### PDF
+
+```csharp
+// Create PDFs
+engine.Pdf.CreateEmpty("blank.pdf");
+engine.Pdf.CreateWithContent("doc.pdf", "Hello World", new PdfHandler.PdfDocumentOptions
+{
+    Title = "My PDF",
+    Author = "John Doe",
+    FontSize = 14
+});
+
+// Read PDF info
+int pages = engine.Pdf.GetPageCount("doc.pdf");
+string text = engine.Pdf.ExtractText("doc.pdf");
+string pageText = engine.Pdf.GetPageText("doc.pdf", 1);
+
+// Merge and split
+engine.Pdf.MergeDocuments(new[] { "p1.pdf", "p2.pdf" }, "merged.pdf");
+engine.Pdf.ExtractPages("big.pdf", "section.pdf", startPage: 2, endPage: 5);
+
+// Password protection
+engine.Pdf.SetPassword("doc.pdf", "protected.pdf", "userPass", "ownerPass");
+bool isProtected = engine.Pdf.IsProtected("doc.pdf");
+engine.Pdf.RemoveProtection("protected.pdf", "unlocked.pdf", "userPass");
+```
+
+#### CSV/TSV
+
+```csharp
+var records = new List<Dictionary<string, string>> {
+    new() { { "Name", "Alice" }, { "Age", "30" } },
+    new() { { "Name", "Bob" }, { "Age", "25" } }
+};
+engine.Csv.CreateFromRecords("people.csv", records);
+
+var data = engine.Csv.ReadAsRecords("people.csv");
+var grid = engine.Csv.ReadAsGrid("people.csv");
+var filtered = engine.Csv.FilterRecords("file.csv", "Age", v => int.Parse(v) > 25);
+
+string delimiter = engine.Csv.DetectDelimiter("unknown.csv");
+engine.Csv.ConvertDelimiter("file.csv", "file.tsv", ",", "\t");
+```
+
+---
+
+## Password and Protection Removal
+
+DocMaster handles two types of protection:
+
+### 1. Editing Restrictions (No Password Required)
+These are restrictions that prevent editing but don't encrypt the file:
+- Word: Document protection, write protection, track-changes lock
+- Excel: Workbook protection, sheet protection, file sharing locks
+- PowerPoint: Modification verifier, mark-as-final
+
+```csharp
+engine.RemoveEditingRestrictions("restricted.docx", "unrestricted.docx");
+```
+
+### 2. File Encryption (Password Required)
+When a file is fully encrypted (opens with a password dialog), the original password is needed:
+
+```csharp
+engine.RemoveProtection("encrypted.xlsx", "decrypted.xlsx", "the_password");
+```
+
+### Detection and Scanning
+
+```csharp
+var info = engine.GetProtectionInfo("document.docx");
+Console.WriteLine(info.IsEncrypted);
+Console.WriteLine(info.HasEditingRestrictions);
+Console.WriteLine(info.CanRemoveWithoutPassword);
+
+var protectedFiles = engine.ScanForProtectedFiles(@"C:\Documents", recursive: true);
+```
+
+---
+
+## Dependencies
+
+- **DocumentFormat.OpenXml 3.0.2** — Microsoft's OpenXML SDK for Office file manipulation
+- **CsvHelper 31.0.2** — Robust CSV parsing library
+- **PdfSharpCore 1.3.65** — PDF creation, manipulation, and text extraction
+
+---
 
 ## Project Structure
 
 ```
-DocumentLibrary.sln
+DocMaster/
+├── DocMaster.sln
 ├── src/
-│   ├── DocumentLibrary.Core/                    ← Zero-dependency core library
-│   │   ├── Encryption/
-│   │   │   └── AesFileEncryption.cs             ← AES-256-CBC engine (PBKDF2 key derivation)
-│   │   ├── Ooxml/
-│   │   │   ├── OoxmlHelper.cs                   ← ZIP entry writer, XML escaping, column letters
-│   │   │   ├── DocxBuilder.cs                   ← Builds .docx ZIP from scratch
-│   │   │   └── XlsxBuilder.cs                  ← Builds .xlsx ZIP + shared-string table from scratch
-│   │   ├── Documents/
-│   │   │   ├── IWordDocumentService.cs / WordDocumentService.cs
-│   │   │   ├── IExcelDocumentService.cs / ExcelDocumentService.cs
-│   │   │   └── ICsvDocumentService.cs / CsvDocumentService.cs  ← RFC 4180 CSV with quoting
-│   │   ├── Models/
-│   │   │   ├── WordDocumentRequest.cs
-│   │   │   ├── ExcelDocumentRequest.cs
-│   │   │   └── CsvDocumentRequest.cs
-│   │   └── ServiceCollectionExtensions.cs       ← AddDocumentLibrary() DI extension
-│   └── DocumentLibrary.Api/                     ← ASP.NET Core 8 Web API + Swagger
-│       ├── Controllers/
-│       │   ├── WordController.cs
-│       │   ├── ExcelController.cs
-│       │   └── CsvController.cs
-│       ├── Models/ApiModels.cs
+│   ├── DocMaster/                    # Main library
+│   │   ├── DocMasterEngine.cs        # Unified API facade
+│   │   ├── Common/
+│   │   │   ├── DocumentTypes.cs      # Enums, types, metadata
+│   │   │   └── Interfaces.cs         # IDocumentHandler, IPasswordRemover
+│   │   ├── Word/
+│   │   │   └── WordHandler.cs        # DOCX/DOCM operations
+│   │   ├── Excel/
+│   │   │   └── ExcelHandler.cs       # XLSX/XLSM operations
+│   │   ├── PowerPoint/
+│   │   │   └── PowerPointHandler.cs  # PPTX operations
+│   │   ├── Csv/
+│   │   │   └── CsvHandler.cs         # CSV/TSV operations
+│   │   ├── Pdf/
+│   │   │   └── PdfHandler.cs         # PDF operations
+│   │   └── Security/
+│   │       └── PasswordRemover.cs    # Unified protection removal
+│   └── DocMaster.Demo/               # Demo console app
 │       └── Program.cs
 └── tests/
-    └── DocumentLibrary.Tests/                   ← xUnit tests (FluentAssertions)
-        ├── AesFileEncryptionTests.cs
-        ├── WordDocumentServiceTests.cs
-        ├── ExcelDocumentServiceTests.cs
-        └── CsvDocumentServiceTests.cs
+    └── DocMaster.Tests/              # Unit tests (xUnit)
+        ├── WordHandlerTests.cs
+        ├── ExcelHandlerTests.cs
+        ├── PowerPointHandlerTests.cs
+        ├── PdfHandlerTests.cs
+        ├── CsvHandlerTests.cs
+        ├── DocMasterEngineTests.cs
+        ├── DocumentTypeHelperTests.cs
+        └── PasswordRemoverTests.cs
 ```
 
-## Dependencies
+---
 
-| Project | NuGet packages |
-|---------|---------------|
-| `DocumentLibrary.Core` | `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Extensions.DependencyInjection.Abstractions` |
-| `DocumentLibrary.Api` | `Swashbuckle.AspNetCore` |
-| `DocumentLibrary.Tests` | `xunit`, `FluentAssertions` |
+## Building and Running
 
-**No Spire, no ClosedXML, no NPOI, no DocumentFormat.OpenXml** — every byte of docx/xlsx XML is hand-built.
-
-## API Endpoints
-
-### Word
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/word/create` | Create a `.docx` file |
-| `POST` | `/api/word/remove-password` | Decrypt a password-protected Word file |
-
-### Excel
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/excel/create` | Create an `.xlsx` workbook |
-| `POST` | `/api/excel/remove-password` | Decrypt a password-protected Excel file |
-
-### CSV
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/csv/create` | Create a CSV (optionally encrypted) |
-| `POST` | `/api/csv/remove-password` | Decrypt an encrypted CSV |
-
-## Quick Start
-
-### Register services
-```csharp
-builder.Services.AddDocumentLibrary();
-```
-
-### Create a Word document
-```csharp
-var request = new WordDocumentRequest
-{
-    Title = "Quarterly Report",
-    Author = "Alice",
-    Sections =
-    [
-        new WordSection
-        {
-            Heading = "Summary",
-            Body = "Revenue grew 15% YoY.",
-            BulletPoints = ["EMEA +20%", "APAC +10%"],
-            Table = new WordTable
-            {
-                Headers = ["Region", "Revenue"],
-                Rows = [["EMEA", "$1.2M"], ["APAC", "$900K"]]
-            }
-        }
-    ],
-    Password = "optional-secret"   // omit for no encryption
-};
-
-byte[] docxBytes = await wordService.CreateDocumentAsync(request);
-```
-
-### Remove password from a Word document
-```csharp
-byte[] decryptedDocx = await wordService.RemovePasswordAsync(fileStream, "optional-secret");
-```
-
-### Create an Excel workbook
-```csharp
-var request = new ExcelDocumentRequest
-{
-    Author = "Finance Team",
-    Sheets =
-    [
-        new ExcelSheetRequest
-        {
-            SheetName = "Q1 Sales",
-            Headers = ["Product", "Units", "Revenue"],
-            Rows = [["Widget A", "100", "1000"], ["Widget B", "200", "3000"]]
-        }
-    ]
-};
-byte[] xlsxBytes = await excelService.CreateWorkbookAsync(request);
-```
-
-### Create an encrypted CSV
-```csharp
-var request = new CsvDocumentRequest
-{
-    Headers = ["Name", "Email"],
-    Rows = [["Alice", "alice@example.com"]],
-    Password = "my-secret",
-    Delimiter = ','
-};
-byte[] encrypted = await csvService.CreateCsvAsync(request);
-
-// Later, decrypt:
-byte[] csv = await csvService.RemovePasswordAsync(encryptedStream, "my-secret");
-```
-
-## REST Examples (curl)
-
-### Create Word
 ```bash
-curl -X POST http://localhost:5000/api/word/create \
-  -H "Content-Type: application/json" \
-  -d '{"title":"Hello","author":"Bob","sections":[{"heading":"Intro","body":"World"}]}' \
-  --output hello.docx
+# Restore packages
+dotnet restore
+
+# Build the library
+dotnet build
+
+# Run the demo
+dotnet run --project src/DocMaster.Demo
+
+# Run all tests
+dotnet test
+
+# Create NuGet package
+dotnet pack src/DocMaster -c Release
 ```
 
-### Remove password (Word / Excel / CSV — same pattern)
-```bash
-curl -X POST http://localhost:5000/api/word/remove-password \
-  -F "file=@hello_encrypted.bin" \
-  -F "password=optional-secret" \
-  --output hello_unlocked.docx
-```
+---
 
-### Create Excel
-```bash
-curl -X POST http://localhost:5000/api/excel/create \
-  -H "Content-Type: application/json" \
-  -d '{"sheets":[{"sheetName":"Data","headers":["A","B"],"rows":[["1","2"]]}]}' \
-  --output data.xlsx
-```
+## How It Compares to Spire.Office
 
-## Password Protection Details
+| Aspect | DocMaster | Spire.Office |
+|---|---|---|
+| License | Open source (MIT) | Commercial |
+| Dependencies | OpenXML SDK + CsvHelper + PdfSharpCore | Proprietary |
+| DOCX/DOCM | Yes | Yes |
+| XLSX/XLSM | Yes | Yes |
+| PPTX | Yes | Yes |
+| CSV | Yes | Yes |
+| PDF | Yes | Yes |
+| Password Removal | Yes | Yes |
+| .NET 10 | Yes | Yes |
+| File size | Lightweight | Heavy |
 
-All three formats share the same encryption scheme, implemented in `AesFileEncryption.cs`:
+---
 
-| Property | Value |
-|----------|-------|
-| Algorithm | AES-256-CBC |
-| Key derivation | PBKDF2 (RFC 2898), SHA-256, 120 000 iterations |
-| Salt | 16 bytes, random per file |
-| IV | 16 bytes, random per file |
-| File header | 4-byte magic `DLIB` + salt + IV |
+## License
 
-Encrypted file layout: `[DLIB 4B][salt 16B][IV 16B][ciphertext]`
-
-## Running Tests
-```bash
-dotnet test tests/DocumentLibrary.Tests
-```
-
-## Building
-```bash
-dotnet build DocumentLibrary.sln
-```
+MIT — Use freely in commercial and personal projects.
